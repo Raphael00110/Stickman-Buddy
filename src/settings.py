@@ -1,4 +1,22 @@
 """Live switches (the tray menu flips these) and the stickman's look."""
+
+# ---- color theme presets (Orange Hero default; crisp on light and dark) ----
+THEMES = {
+    "Orange Hero":   {"body": "#FF6A00", "outline": "#1A1A1A"},
+    "Classic Black": {"body": "#000000", "outline": "#404040"},
+    "Neon Cyan":     {"body": "#00F0FF", "outline": "#1A1A1A"},
+    "Crimson":       {"body": "#DC143C", "outline": "#1A1A1A"},
+}
+DEFAULT_THEME = "Orange Hero"
+
+
+def apply_theme(theme_name):
+    """Switch STYLE to a named theme's colours so Buddy updates live."""
+    theme = THEMES.get(theme_name, THEMES[DEFAULT_THEME])
+    STYLE["body"] = theme["body"]
+    STYLE["outline"] = theme["outline"]
+
+
 SETTINGS = {
     "scared": True,         # reacts to the cursor at all
     "fighting": True,       # allowed to fight back when he snaps
@@ -30,6 +48,7 @@ SETTINGS = {
     "tts_volume": 90,       # voice volume 0..100
     "tts_voice": "",        # voice name ('' = the Windows default). Pick one in the control panel.
     "voice_needs_name": False,  # if True, say "buddy up" / "hey go back" instead of just "up"
+    "theme": DEFAULT_THEME,     # active colour theme: one of THEMES
 }
 
 # ---- WHICH brain? "llama" = a local model through Ollama (free, private, works offline)  <- default
@@ -64,7 +83,6 @@ BREAK_AFTER_MIN = 50        # minutes of continuous activity before the stretch 
 
 
 # Match this to your GIF pack (flat colours + thick dark outline looks closest to the series)
-STYLE = {
-    "body": "#ff9f1c",
-    "outline": "#1b1b1b",
-}
+# Defaults to the Orange Hero theme; the panel lets you switch live.
+STYLE = dict(THEMES[DEFAULT_THEME])
+STYLE["head_stroke_width"] = 6.0   # slightly thicker than body stroke for hollow-ring head

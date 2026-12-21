@@ -7,6 +7,7 @@ along the bottom of the screen.
 """
 import sys
 import threading
+import time
 
 IS_WIN = sys.platform == "win32"
 
@@ -157,6 +158,13 @@ def panic_combo():
     return all(user32.GetAsyncKeyState(vk) & 0x8000 for vk in (0x11, 0x12, 0x51))
 
 
+def boss_combo():
+    """Ctrl + Alt + B held together = toggle the Virus boss fight for testing."""
+    if not IS_WIN:
+        return False
+    return all(user32.GetAsyncKeyState(vk) & 0x8000 for vk in (0x11, 0x12, 0x42))
+
+
 class WindowPlatforms:
     """Top edges of visible windows as (id, x1, x2, y) in overlay coordinates."""
 
@@ -164,15 +172,29 @@ class WindowPlatforms:
         self.dpr, self.origin = dpr, origin
         self.min_top, self.max_y = min_top, max_y
         self.broken = False
+        # Cache the last window enumeration so desktop ledge scanning never
+        # hammers EnumWindows / pywin32 on every frame. The watcher thread
+        # refreshes .latest every 0.5 s; this TTL keeps direct get() calls
+        # from re-enumerating within the same window.
+        self._cache = []
+        self._cache_t = 0.0
+        self._cache_ttl = 0.2
 
-    def get(self):
+    def get(self, ttl=None):
         if not IS_WIN or self.broken:
             return []
+        now = time.monotonic()
+        ttl = self._cache_ttl if ttl is None else ttl
+        if now - self._cache_t < ttl:
+            return self._cache
         try:
-            return self._enum()
+            out = self._enum()
         except Exception:
             self.broken = True
             return []
+        self._cache = out
+        self._cache_t = now
+        return out
 
     def _enum(self):
         out, dpr = [], self.dpr

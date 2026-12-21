@@ -5,7 +5,9 @@ limbs, a plain circle head, no face.
 """
 import math
 from PyQt6.QtCore import Qt, QPointF
-from PyQt6.QtGui import QPen, QPainterPath
+from PyQt6.QtGui import QPen, QBrush, QColor, QPainter, QPainterPath
+
+from settings import STYLE
 
 SCALE = 0.9                       # overall size of the stickman (was 1.2)
 TORSO, HEAD_R = 48, 15
@@ -13,6 +15,51 @@ UARM, FARM = 26, 25
 THIGH, SHIN = 32, 32
 STAND = 60                        # hip -> foot distance when standing
 ARM_REACH, LEG_REACH = UARM + FARM, THIGH + SHIN
+
+# Default stickman colours (Orange Hero). draw_figure() is colour-agnostic; the
+# active theme lives in settings.py STYLE and is passed in by the mascot.
+BODY_COLOR = "#FF6A00"
+OUTLINE_COLOR = "#1A1A1A"
+
+# ---------------------------------------------------------------------------
+# QPen / QBrush cache. Pens and brushes are expensive to create, and draw_figure
+# is called every animation frame, so we cache them keyed by their attributes
+# and only rebuild when apply_theme changes the colours (invalidate_style_caches).
+# ---------------------------------------------------------------------------
+_pen_cache = {}
+_brush_cache = {}
+
+
+def _pen_key(color, width, cap, join):
+    return (color.name() if isinstance(color, QColor) else str(color),
+            float(width), getattr(cap, 'value', cap), getattr(join, 'value', join))
+
+
+def get_pen(color, width=1.0, cap=Qt.PenCapStyle.RoundCap,
+            join=Qt.PenJoinStyle.RoundJoin):
+    """Return a cached QPen matching these attributes, creating it once."""
+    key = _pen_key(color, width, cap, join)
+    pen = _pen_cache.get(key)
+    if pen is None:
+        pen = QPen(color, width, Qt.PenStyle.SolidLine, cap, join)
+        _pen_cache[key] = pen
+    return pen
+
+
+def get_brush(color):
+    """Return a cached QBrush matching this colour, creating it once."""
+    key = color.name() if isinstance(color, QColor) else str(color)
+    brush = _brush_cache.get(key)
+    if brush is None:
+        brush = QBrush(color)
+        _brush_cache[key] = brush
+    return brush
+
+
+def invalidate_style_caches():
+    """Drop all cached pens/brushes so they are rebuilt with the new theme colours."""
+    _pen_cache.clear()
+    _brush_cache.clear()
 
 # Hands are relative to the shoulder, feet relative to the hip, +x = forward.
 BASE = dict(ha_x=-14, ha_y=46, hb_x=14, hb_y=46,
@@ -81,16 +128,43 @@ def draw_figure(p, sk, body, outline, alpha=1.0, k=1.0):
     p.save()
     p.setOpacity(alpha)
     chains = [[sk["hip"], sk["neck"]], sk["leg_b"], sk["arm_b"], sk["leg_a"], sk["arm_a"]]
-    for color, width in ((outline, 9.5 * SCALE * k), (body, 5.5 * SCALE * k)):
-        pen = QPen(color, width, Qt.PenStyle.SolidLine,
-                   Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
-        p.setPen(pen)
-        for chain in chains:
-            path = QPainterPath(QPointF(*chain[0]))
-            for pt in chain[1:]:
-                path.lineTo(QPointF(*pt))
-            p.drawPath(path)
-    p.setPen(QPen(outline, 3.2 * SCALE * k))
-    p.setBrush(body)
-    p.drawEllipse(QPointF(*sk["head"]), HEAD_R * SCALE * k, HEAD_R * SCALE * k)
+    outline_w = 9.5 * SCALE * k
+    body_w = 5.5 * SCALE * k
+    # Cached pens/brushes: recreated only when apply_theme invalidates the cache.
+    p.setPen(get_pen(outline, outline_w))
+    for chain in chains:
+        path = QPainterPath(QPointF(*chain[0]))
+        for pt in chain[1:]:
+            path.lineTo(QPointF(*pt))
+        p.drawPath(path)
+    p.setPen(get_pen(body, body_w))
+    for chain in chains:
+        path = QPainterPath(QPointF(*chain[0]))
+        for pt in chain[1:]:
+            path.lineTo(QPointF(*pt))
+        p.drawPath(path)
+    # Hollow-ring head: thick body-color stroke with no fill (The Second Coming style),
+    # plus a subtle thin outline rim so it stays crisp on light backgrounds.
+    # Anything drawn behind the head (e.g. raised arm outlines) is cleared from
+    # the hollow interior so it doesn't show through; the center stays transparent
+    # to the desktop behind Buddy.
+    head_r = HEAD_R * SCALE * k
+    head_stroke_w = STYLE["head_stroke_width"] * SCALE * k
+    rim_w = 1.0 * SCALE * k
+
+    clear_r = head_r - head_stroke_w * 0.45
+    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QBrush(Qt.GlobalColor.black))  # colour ignored by Clear mode
+    p.drawEllipse(QPointF(*sk["head"]), clear_r, clear_r)
+    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+
+    p.setPen(get_pen(body, head_stroke_w))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawEllipse(QPointF(*sk["head"]), head_r, head_r)
+
+    if outline:
+        p.setPen(get_pen(outline, rim_w))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(QPointF(*sk["head"]), head_r, head_r)
     p.restore()

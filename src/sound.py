@@ -380,6 +380,117 @@ def _laugh(p):
     return out
 
 
+# =============================================================== boss fight SFX
+# Lightweight synthesized fallbacks for "The Virus" boss battle (Milestone 4A).
+# Each is recognisable on its own but deliberately lo-fi — the real punch comes
+# from custom assets/sfx/<name>.wav files placed by the user.
+# These must be defined *above* BANKS so BANKS can reference them at import time.
+
+
+def _virus_spawn(p):
+    """Low, ominous digital hum that rises in pitch — the virus is materialising."""
+    d = 0.9
+    t = _t(d)
+    # deep sub-bass rumble + rising glitch harmonics
+    sub = np.sin(2 * np.pi * 55 * p * t) * np.exp(-3 * t / d)
+    glide = _sweep(120 * p, 440 * p, d, 2, wobble=0.06, wob_hz=12, harm=0.2)
+    noise = _vlp(_noise(d, 111), np.full(int(SR * d), 12)) * _decay(d, 6)
+    out = sub * 0.5 + glide * 0.5 + noise * 0.25
+    return out
+
+
+def _virus_glitch(p):
+    """Digital stutter: rapid clicking and a sharp noise burst — like corrupted data."""
+    d = 0.45
+    out = _buf(d)
+    # rapid stutter bursts
+    for i in range(12):
+        at = i * 0.035 + 0.005
+        dur = 0.008 + (i % 3) * 0.004
+        tone = np.sin(2 * np.pi * (800 + i * 120) * p * _t(dur))
+        _mix(out, tone * _decay(dur, 4), at, 0.5)
+    # a sharp noise burst
+    n = _noise(0.08, 999)
+    burst = _vlp(n, np.full(int(SR * 0.08), 3)) * _decay(0.08, 5)
+    _mix(out, burst, 0.1, 1.0)
+    # low crunch
+    crunch = _vlp(_noise(0.15, 777), np.full(int(SR * 0.15), 6)) * _decay(0.15, 4)
+    _mix(out, crunch, 0.2, 0.6)
+    return out
+
+
+def _bin_reject(p):
+    """Heavy metallic CLANG + rattling springs — the bin is shaking the virus out."""
+    d = 0.7
+    out = _buf(d)
+    # impact: low metallic BONGGG
+    impact = _sweep(180 * p, 60 * p, 0.2, 3) * _decay(0.2, 4.5)
+    _mix(out, impact, 0, 1.2)
+    # rattle: fast noisy tremolo
+    t = _t(0.4)
+    rattle = _vlp(_noise(0.4, 333), np.full(int(SR * 0.4), 5)) * np.sin(2 * np.pi * 35 * t) ** 2
+    _mix(out, rattle * _decay(0.4, 3), 0.15, 0.8)
+    # springy 'boing' as it spits back out
+    spring = _sweep(420 * p, 180 * p, 0.18, 2, wobble=0.12, wob_hz=28, harm=0.15) * _decay(0.18, 3.5)
+    _mix(out, spring, 0.45, 0.9)
+    return out
+
+
+def _pencil_slash(p):
+    """Quick sharp SWISH — like a sword slash but papery."""
+    d = 0.18
+    n = _noise(d, 42)
+    k = np.linspace(0, 1, len(n))
+    # band-passed noise that sweeps up
+    w = 4 + 20 * k
+    out = _vlp(n, w) - _vlp(n, np.full(int(SR * d), 35))
+    out = out * np.sin(np.pi * k) ** 2 * 1.2
+    # a bright harmonic ping on top
+    tone = np.sin(2 * np.pi * (1200 * p) * _t(d)) * _decay(d, 6)
+    out = out + tone * 0.3
+    return out
+
+
+def _energy_blast(p):
+    """Big sustained beam / energy release — rising pitch, noise, and a final crack."""
+    d = 0.6
+    out = _buf(d)
+    t = _t(d)
+    k = np.linspace(0, 1, int(SR * d))
+    # rising buzz
+    buzz = np.sin(2 * np.pi * (80 * p + 600 * p * k) * t) * (1 + 0.5 * np.sin(2 * np.pi * 22 * t))
+    _mix(out, buzz * _decay(d, 5), 0, 1.0)
+    # noise blast
+    n = _noise(d, 555)
+    blast = _vlp(n, 2 + 18 * (1 - k)) * _decay(d, 5)
+    _mix(out, blast, 0, 0.6)
+    # final crack
+    crack = _sweep(2000 * p, 300 * p, 0.08, 4) * _decay(0.08, 5)
+    _mix(out, crack, 0.48, 1.4)
+    return out
+
+
+def _virus_defeat(p):
+    """Long descending 'power-down' whine + glitchy death rattle — the virus dissolves."""
+    d = 1.2
+    out = _buf(d)
+    t = _t(d)
+    k = np.linspace(0, 1, int(SR * d))
+    # descending wail
+    wail = np.sin(2 * np.pi * (800 * p - 750 * p * k) * t) * _decay(d, 3.5)
+    _mix(out, wail, 0, 1.2)
+    # glitchy sputters
+    for i in range(8):
+        at = 0.2 + i * 0.11
+        dur = 0.025 + (i % 3) * 0.01
+        sputter = _noise(dur, 321 + i) * _decay(dur, 3)
+        _mix(out, sputter * _vlp(sputter, np.full(int(SR * dur), 3)), at, 0.5 * (1 - i / 8))
+    # final fade-away spark
+    spark = _sweep(4000 * p, 80 * p, 0.35, 5, harm=0.3) * _decay(0.35, 4)
+    _mix(out, spark, 0.8, 0.8)
+    return out
+
+
 # name -> (builder, pitch multipliers). One WAV per pitch: <name>_<i>.wav
 BANKS = {
     "step_walk": (_step_walk, (0.90, 0.97, 1.05, 1.12)),
@@ -411,6 +522,13 @@ BANKS = {
     "applause": (_applause, (1.0,)),
     "drumroll": (_drumroll, (1.0,)),
     "laugh": (_laugh, (0.96, 1.04)),
+    # ---- boss fight SFX (Milestone 4A) ----
+    "virus_spawn": (_virus_spawn, (1.0,)),
+    "virus_glitch": (_virus_glitch, (1.0,)),
+    "bin_reject": (_bin_reject, (1.0,)),
+    "pencil_slash": (_pencil_slash, (1.0,)),
+    "energy_blast": (_energy_blast, (1.0,)),
+    "virus_defeat": (_virus_defeat, (1.0,)),
 }
 
 
@@ -512,10 +630,12 @@ class SoundEngine:
             from PyQt6.QtCore import QUrl
             generate_all(folder)
             for name in BANKS:
-                files = sorted(Path(folder).glob(f"{name}_[0-9]*.wav"))
                 single = Path(folder) / f"{name}.wav"
-                if not files and single.exists():
+                # A user-supplied custom <name>.wav always wins over generated fallbacks.
+                if single.exists():
                     files = [single]
+                else:
+                    files = sorted(Path(folder).glob(f"{name}_[0-9]*.wav"))
                 effects = []
                 for f in files:
                     e = QSoundEffect()

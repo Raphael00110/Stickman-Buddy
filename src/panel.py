@@ -5,7 +5,7 @@ from PyQt6.QtWidgets import (QCheckBox, QComboBox, QGridLayout, QGroupBox, QHBox
                              QPlainTextEdit, QPushButton, QScrollArea, QSlider, QTabWidget, QVBoxLayout, QWidget)
 
 from fun import DEFAULT_SCRIPT, SAY_PRESETS, SCENES
-from settings import SETTINGS
+from settings import SETTINGS, THEMES, DEFAULT_THEME
 
 STYLE = """
 QWidget { background: #1e1f26; color: #eceff4; font-size: 13px; }
@@ -195,6 +195,17 @@ class DemoPanel(QWidget):
         level.setCurrentIndex(max(0, min(3, int(SETTINGS.get("chat_level", 2)))))
         level.currentIndexChanged.connect(lambda i: self.demo.set_setting("chat_level", i))
         lay.addWidget(level)
+
+        box = QGroupBox("Appearance")
+        v = QVBoxLayout(box)
+        v.addWidget(QLabel("Colour theme"))
+        theme = QComboBox()
+        theme.addItems(list(THEMES.keys()))
+        theme.setCurrentText(SETTINGS.get("theme", DEFAULT_THEME))
+        theme.currentTextChanged.connect(lambda name: self.demo.set_setting("theme", name))
+        v.addWidget(theme)
+        lay.addWidget(box)
+
         box = QGroupBox("Behaviours")
         v = QVBoxLayout(box)
         for key, label in self.demo.toggles():

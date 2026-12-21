@@ -14,10 +14,10 @@ from PyQt6.QtGui import (QPainter, QPen, QColor, QFont, QFontMetrics,
                          QGuiApplication, QCursor, QPolygonF)
 from PyQt6.QtWidgets import QWidget
 
-from rig import Rig, SCALE, HEAD_R, draw_figure
+from rig import Rig, SCALE, HEAD_R, draw_figure, get_pen, get_brush, invalidate_style_caches
 from poses import POSES
 from behavior import Behavior
-from settings import SETTINGS, STYLE
+from settings import SETTINGS, STYLE, apply_theme
 from gifs import GifLayer, FX
 from platforms import (WindowPlatforms, WindowWatcher, mouse_down, foreground_rect, IS_WIN,
                        set_input_transparent, is_input_transparent)
@@ -25,6 +25,8 @@ from drag import Dragger
 from perf import FrameGovernor, PerfMeter, SPIKES
 from sound import SoundEngine
 from speech import Speaker
+from platforms import boss_combo
+from boss_fight import BossFightManager
 
 GRAV = 2400.0
 AIR_OK = {"smash", "tinker", "thinking", "wave", "dangle"}   # poses that may play mid-air
@@ -113,6 +115,7 @@ class Mascot(QWidget):
         self.cursor = self.cursor_provider()
         self.cursor_vel, self.cursor_speed = (0.0, 0.0), 0.0
         self._mouse_was = False
+        self._boss_was = False
         self.platforms = [("floor", 0, self.W, self.floor_y)]
         self._plat_t = 0.0
         self.dragger = Dragger()
@@ -123,6 +126,7 @@ class Mascot(QWidget):
         self._parts, self._paint_ms = {}, 0.0
 
         self.behavior = Behavior(self)
+        self.boss_fight = BossFightManager(self)
 
         from PyQt6.QtCore import QTimer, QElapsedTimer
         self.clock = QElapsedTimer()
@@ -132,6 +136,15 @@ class Mascot(QWidget):
         self.timer.setTimerType(Qt.TimerType.PreciseTimer)   # default coarse timers tick at ~15.6 ms steps on Windows
         self.timer.timeout.connect(self._on_timer)
         self.timer.start(self.governor.interval)
+
+    def apply_theme(self, theme_name):
+        """Re-colour the stickman to a settings theme and repaint immediately."""
+        apply_theme(theme_name)
+        self.body_color = QColor(STYLE["body"])
+        self.outline_color = QColor(STYLE["outline"])
+        # Colours changed: drop cached pens/brushes so they rebuild with the new theme.
+        invalidate_style_caches()
+        self.update()
 
     # ============================================================ public API
     def say(self, text, seconds=3.0, queue=False, voice="auto"):
@@ -406,6 +419,7 @@ class Mascot(QWidget):
                 self._end_routine()
         else:
             self.behavior.update(dt)
+        self.boss_fight.update(dt)
         t2 = pc()
         self._physics(dt)
         self._animate(dt)
@@ -433,6 +447,13 @@ class Mascot(QWidget):
         if down and not self._mouse_was and not self.dragging:
             self.behavior.on_click()
         self._mouse_was = down
+
+        # Ctrl+Alt+B: toggle the Virus boss fight for testing.
+        boss_now = boss_combo()
+        if boss_now and not self._boss_was:
+            self.boss_fight.toggle()
+        self._boss_was = boss_now
+
         self._plat_t -= dt
         if self._plat_t <= 0:
             self._plat_t = 0.2                  # cheap: just picks up the list the watcher thread made
@@ -466,6 +487,16 @@ class Mascot(QWidget):
             if self.dragging:
                 self._end_drag()
             return
+        just_pressed = down and not self._mouse_was
+
+        # Boss fight: try to grab ViraBot before Buddy. If ViraBot consumes the
+        # input, Buddy stays click-through and is not dragged.
+        if self.boss_fight.active:
+            if self.boss_fight.handle_drag(down, just_pressed, cx, cy):
+                if self.dragging:
+                    self._end_drag()
+                return
+
         if self.dragging:
             if not down:
                 self._end_drag()
@@ -511,7 +542,8 @@ class Mascot(QWidget):
         busy = (self.dragging or not b.on_ground or self.speed >= 8 or self.particles or self.gifs.items
                 or self.ghosts or self.rot != 0.0 or self.cursor_speed > 60 or self.opacity < 1.0
                 or self.body_scale != 1.0 or self.talking()
-                or (self._emote and self.t < self._emote[2]) or (self._bubble and self.t < self._bubble[1]))
+                or (self._emote and self.t < self._emote[2]) or (self._bubble and self.t < self._bubble[1])
+                or self.boss_fight.active)
         if SETTINGS.get("recording_mode"):
             # Match 30-fps OBS recording. Do not reconfigure the Qt timer every frame.
             self.governor.interval = 33
@@ -649,7 +681,9 @@ class Mascot(QWidget):
         top = max(4.0, bottom - bh)
         return QRectF(cx - bw / 2, top, bw, bh)
 
-    def _request_repaint(self):
+    def _dirty_rect(self):
+        """Tight bounding rectangle around Buddy and any active fx_art effects,
+        unioned with the previous frame's rect so nothing is left unpainted."""
         sk = self.skel
         pts = [sk["hip"], sk["neck"], sk["head"]] + sk["arm_a"] + sk["arm_b"] + sk["leg_a"] + sk["leg_b"]
         xs = [p[0] for p in pts] + [q["x"] for q in self.particles]
@@ -672,6 +706,17 @@ class Mascot(QWidget):
         if self._emote and self.t < self._emote[2]:
             hx, hy = sk["head"]
             r = r.united(QRect(int(hx) - 50, int(hy) - 130, 100, 110))
+        try:
+            bf = self.boss_fight
+            br = bf.dirty_rect()
+            if not br.isNull():
+                r = r.united(br)
+        except (AttributeError, RuntimeError):
+            pass
+        return r
+
+    def _request_repaint(self):
+        r = self._dirty_rect()
         if SETTINGS.get("clean_repaint"):
             # Last resort for some Windows/driver transparent-overlay ghosting bugs.
             self.update()
@@ -693,7 +738,7 @@ class Mascot(QWidget):
 
         if self._cap:        # near-invisible (alpha 3) so a click just beside a thin limb still lands on him
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(0, 0, 0, 3))
+            p.setBrush(get_brush(QColor(0, 0, 0, 3)))
             hx, hy = self.skel["hip"]
             p.drawEllipse(QPointF(hx, hy - 18 * SCALE), 72 * SCALE, 81 * SCALE)
 
@@ -728,6 +773,8 @@ class Mascot(QWidget):
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         self.gifs.paint(p)
 
+        self.boss_fight.paint(p)
+
         if self._emote and self.t < self._emote[2]:
             text, t0, _ = self._emote
             age = self.t - t0
@@ -737,7 +784,7 @@ class Mascot(QWidget):
             hx, hy = self.skel["head"]
             y = hy - 38 * SCALE - age * 14
             rect = QRectF(hx - 60, y - 30, 120, 40)
-            p.setPen(self.outline_color)
+            p.setPen(get_pen(self.outline_color))
             p.drawText(rect.translated(1.5, 1.5), int(Qt.AlignmentFlag.AlignCenter), text)
             p.setPen(QColor("#ff3b30") if "!" in text else QColor("#ffffff"))
             p.drawText(rect, int(Qt.AlignmentFlag.AlignCenter), text)
@@ -747,14 +794,14 @@ class Mascot(QWidget):
             text = self._bubble[0]
             font = QFont("Segoe UI", 10)
             p.setFont(font)
-            p.setPen(QPen(self.outline_color, 2))
-            p.setBrush(QColor("white"))
+            p.setPen(get_pen(self.outline_color, 2))
+            p.setBrush(get_brush(QColor("white")))
             p.drawRoundedRect(br, 10, 10)
             hx = min(max(self.skel["head"][0], br.left() + 14), br.right() - 14)
             p.setPen(Qt.PenStyle.NoPen)
             p.drawPolygon(QPolygonF([QPointF(hx - 7, br.bottom() - 1), QPointF(hx + 7, br.bottom() - 1),
                                      QPointF(hx, br.bottom() + 10)]))
-            p.setPen(self.outline_color)
+            p.setPen(get_pen(self.outline_color))
             flags = int(Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignCenter)
             p.drawText(br.adjusted(8, 4, -8, -4), flags, text)
         p.end()

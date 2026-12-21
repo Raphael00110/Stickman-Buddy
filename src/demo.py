@@ -4,7 +4,7 @@ from pathlib import Path
 from fun import DEFAULT_SCRIPT, MOVE_GROUPS, SCENES, parse_script
 from gifs import FX
 from poses import POSES
-from settings import SETTINGS
+from settings import SETTINGS, apply_theme
 from sound import BANKS
 
 SCRIPT_FILE = Path(__file__).resolve().parent.parent / "demo_script.txt"
@@ -105,6 +105,9 @@ class DemoController:
 
     def set_setting(self, key, value):
         SETTINGS[key] = value
+        if key == "theme":
+            apply_theme(value)                 # re-colour STYLE
+            self.m.apply_theme(value)          # repaint the stickman live
         act = getattr(self.app, "act_" + key, None)           # keep the tray tick in sync
         if act is not None and isinstance(value, bool):
             act.setChecked(value)

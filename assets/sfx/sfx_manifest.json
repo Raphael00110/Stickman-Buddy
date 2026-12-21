@@ -50,6 +50,12 @@
   "applause_0.wav": "de4f024afa7ec0cd035554b253015f3aaacd1223",
   "drumroll_0.wav": "b1ae93787b3db2608f10e5002837de563b9784ef",
   "laugh_0.wav": "671d746c95898a6526a95d19eb54d62602b978ab",
-  "laugh_1.wav": "77c19af966a1fe82f8425014faf933b94119098e"
+  "laugh_1.wav": "77c19af966a1fe82f8425014faf933b94119098e",
+  "virus_glitch_0.wav": "a4a755022434b8bc7c1691f488f073a6050735f9",
+  "bin_reject_0.wav": "09995f91702d7faa5bf169cc4870975de4dfd1ff",
+  "pencil_slash_0.wav": "e4555601d0715b1aa9c10df7b61f7657e43fde8e",
+  "energy_blast_0.wav": "ddd4fbfbe16c3ee0d4af883338701b8946e87b31",
+  "virus_defeat_0.wav": "1d032dc31d724f7ba23c09c47b1a62bf0bfe01ee",
+  "virus_spawn_0.wav": "1b6004bf92b8ac5a32223d5fda8ed7cbda0e0c67"
  }
 }
